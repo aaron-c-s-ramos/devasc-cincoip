@@ -1,0 +1,4 @@
+# Settings of flake8. The CI/CD pipeline uses these settings.
+[flake8]
+max-line-length = 100
+exclude = .git,__pycache__,venv,.venv,build,dist

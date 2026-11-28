@@ -1,0 +1,4 @@
+# Tools for development and for the CI/CD pipeline.
+# Install: python -m pip install -r requirements-dev.txt
+coverage>=7.0
+flake8>=7.0

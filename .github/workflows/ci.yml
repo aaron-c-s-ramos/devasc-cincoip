@@ -1,0 +1,205 @@
+# CI/CD pipeline of CincoIP.
+#
+# GitHub starts this workflow automatically:
+#   - on each push to each branch (each new commit),
+#   - on each pull request to the main branch,
+#   - on each version tag (for example v1.1.0),
+#   - manually, from the Actions tab (workflow_dispatch).
+#
+# Sequence:
+#   1. Lint            flake8 examines the code for errors and style.
+#   2. Test            the unit tests run on Ubuntu and on Windows, with
+#                      three Python versions. Coverage must be 90% or more.
+#   3. Container       Docker builds the image and does a smoke test.
+#   4. CI passed       one summary check. Branch protection on main requires
+#                      this check, thus a pull request can merge only when
+#                      jobs 1 to 3 pass.
+#   5. Deploy          only after a push to main or a version tag, and only
+#                      when job 4 passes. The job publishes the container
+#                      image to the GitHub Container Registry (ghcr.io).
+#                      On a version tag, it also makes a GitHub release.
+#
+# Feature owner: Aaron Christopher S. Ramos (branch feature/ci-pipeline).
+
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# The jobs get only read access, unless a job asks for more.
+permissions:
+  contents: read
+
+# A new commit on a pull request stops the old run of the same pull request.
+# Runs on main and on tags always finish, because they can deploy.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+jobs:
+  lint:
+    name: Lint (flake8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install the development tools
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run flake8
+        run: python -m flake8 --count --show-source --statistics .
+
+  test:
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      # Let each combination finish, so that the team sees all failures.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.13"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
+
+      - name: Run the unit tests with coverage
+        run: python -m coverage run -m unittest -v
+
+      - name: Show the coverage (minimum 90%)
+        run: python -m coverage report --fail-under=90
+
+  container:
+    name: Container build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Build the image
+        run: docker build --tag cincoip:ci .
+
+      - name: Smoke test - version
+        run: docker run --rm cincoip:ci --version
+
+      - name: Smoke test - private address (no network request)
+        run: docker run --rm cincoip:ci --ip 192.168.1.10 --no-color
+
+  ci-passed:
+    name: CI passed
+    # This job runs also when a job before it fails. It then reports the
+    # failure. A skipped job would show as a pass to branch protection.
+    if: ${{ always() }}
+    needs: [lint, test, container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Examine the results of the jobs
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          CONTAINER: ${{ needs.container.result }}
+        run: |
+          echo "Lint:      $LINT"
+          echo "Test:      $TEST"
+          echo "Container: $CONTAINER"
+          if [ "$LINT" != "success" ] || [ "$TEST" != "success" ] || [ "$CONTAINER" != "success" ]; then
+            echo "One or more jobs failed. Do not merge this change."
+            exit 1
+          fi
+          echo "All jobs passed."
+
+  deploy:
+    name: Deploy image to GHCR
+    needs: ci-passed
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # necessary to make a GitHub release
+      packages: write   # necessary to push the image to ghcr.io
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Log in to the GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Select the image tags
+        id: tags
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          SHORT_SHA="${SHA::7}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            VERSION="${REF_NAME#v}"
+            echo "list=$IMAGE_NAME:$VERSION $IMAGE_NAME:latest $IMAGE_NAME:sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=$IMAGE_NAME:main $IMAGE_NAME:sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the image
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+        run: |
+          ARGS=""
+          for TAG in $TAGS; do ARGS="$ARGS --tag $TAG"; done
+          docker build $ARGS .
+
+      - name: Push the image
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+        run: |
+          for TAG in $TAGS; do docker push "$TAG"; done
+
+      - name: Do a smoke test of the published image
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+        run: |
+          FIRST_TAG="${TAGS%% *}"
+          docker rmi "$FIRST_TAG"
+          docker pull "$FIRST_TAG"
+          docker run --rm "$FIRST_TAG" --version
+
+      - name: Make the GitHub release
+        if: ${{ github.ref_type == 'tag' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$REF_NAME" --title "CincoIP $REF_NAME" --generate-notes \
+            --notes "Container image: docker pull $IMAGE_NAME:${REF_NAME#v}"
