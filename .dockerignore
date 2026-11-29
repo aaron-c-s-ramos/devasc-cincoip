@@ -1,0 +1,20 @@
+# Files that the container image does not need.
+.git
+.github
+.gitignore
+.dockerignore
+.flake8
+Dockerfile
+docs/
+tests/
+requirements-dev.txt
+README.md
+__pycache__/
+*.py[cod]
+.coverage
+venv/
+.venv/
+*.csv
+*.json
+*.txt
+!requirements.txt
