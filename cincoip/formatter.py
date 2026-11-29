@@ -3,7 +3,8 @@
 This module changes the records of the application into text for the
 terminal (a table with optional colors) or into JSON text.
 
-Feature owner: Kristian Yuji M. Bagdoc (branch feature/formatter).
+Feature owner: Kristian Yuji M. Bagdoc (branches feature/formatter and
+feature/map-link).
 
 THE RECORD
 The application keeps the data of one IP address in a dictionary. All the
@@ -15,6 +16,12 @@ modules use the same keys:
     "error":     the cause when there is no address, or None.
     "geo":       the dictionary from geo.lookup(), or None.
     "geo_error": the cause when there is no location data, or None.
+
+Optional keys of version 1.1.0 (the table shows them only when they occur):
+    "hostname":       the host name from reverse DNS (--rdns), or None.
+    "hostname_error": the cause when there is no host name, or None.
+    "local_address":  the local address of the computer (--local), or None.
+    "nat_status":     the NAT status text (--local).
 """
 
 import json
@@ -37,6 +44,11 @@ CYAN = "\033[36m"
 MINIMUM_VALUE_WIDTH = 30
 MAXIMUM_VALUE_WIDTH = 48
 EMPTY_VALUE = "-"
+
+# OpenStreetMap link with a marker (mlat, mlon). Without a "#map" part, the
+# site puts the marker at the center of the map with a zoom level of 12
+# (city level). Refer to https://wiki.openstreetmap.org/wiki/Browsing.
+MAP_URL = "https://www.openstreetmap.org/?mlat={lat}&mlon={lon}"
 
 
 def supports_color(stream=None):
@@ -73,11 +85,30 @@ def _show(value):
     return str(value)
 
 
+def map_link(latitude, longitude):
+    """Return an OpenStreetMap link for the coordinates, or None.
+
+    The coordinates have 4 decimal places (approximately 11 meters). The
+    location of an IP address is only an estimate, thus more decimal places
+    give no more accuracy.
+    """
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return MAP_URL.format(lat="%.4f" % lat, lon="%.4f" % lon)
+
+
 def record_rows(record):
     """Return the table rows of one record.
 
     Each row is a tuple: (name, value, style). The style is "good",
-    "warning", or "plain". The style sets the color of the value.
+    "warning", "plain", or "link". The style sets the color of the value.
+    The table does not divide a "link" value into lines, thus the user can
+    copy the full link.
     """
     address = record.get("address")
     if not address:
@@ -88,6 +119,18 @@ def record_rows(record):
         ("IP version", "IPv%s" % record.get("version"), "plain"),
         ("Address type", _show(record.get("category")).capitalize(), "plain"),
     ]
+
+    # Reverse DNS (--rdns).
+    if "hostname" in record:
+        if record.get("hostname"):
+            rows.append(("Host name", record["hostname"], "plain"))
+        else:
+            rows.append(("Host name", _show(record.get("hostname_error")), "warning"))
+
+    # Local address and NAT detection (--local).
+    if "nat_status" in record:
+        rows.append(("Local address", _show(record.get("local_address")), "plain"))
+        rows.append(("NAT status", _show(record.get("nat_status")), "plain"))
 
     geo = record.get("geo")
     if geo:
@@ -116,6 +159,9 @@ def record_rows(record):
                 ("Data source", _show(geo.get("source")), "plain"),
             ]
         )
+        link = map_link(geo.get("latitude"), geo.get("longitude"))
+        if link:
+            rows.append(("Map", link, "link"))
     elif record.get("geo_error"):
         rows.append(("Location data", record["geo_error"], "warning"))
     return rows
@@ -130,6 +176,9 @@ def format_record(record, use_color=False):
     # in the width of a standard terminal (80 characters).
     wrapped_rows = []
     for name, value, style in rows:
+        if style == "link":
+            wrapped_rows.append((name, value, style))
+            continue
         pieces = textwrap.wrap(value, MAXIMUM_VALUE_WIDTH) or [EMPTY_VALUE]
         wrapped_rows.append((name, pieces[0], style))
         for piece in pieces[1:]:
@@ -145,7 +194,7 @@ def format_record(record, use_color=False):
     inner_width = max(name_width + value_width + 3, len(title))
     value_width = inner_width - name_width - 3
 
-    styles = {"good": GREEN, "warning": YELLOW, "plain": ""}
+    styles = {"good": GREEN, "warning": YELLOW, "plain": "", "link": CYAN}
     full_line = "+" + "-" * (inner_width + 2) + "+"
     split_line = (
         "+" + "-" * (name_width + 2) + "+" + "-" * (value_width + 2) + "+"

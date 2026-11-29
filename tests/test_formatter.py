@@ -79,6 +79,68 @@ class RecordRowsTests(unittest.TestCase):
         self.assertEqual(rows["Coordinates"], "-")
 
 
+class MapLinkTests(unittest.TestCase):
+    def test_link_has_the_marker_and_the_zoom(self):
+        self.assertEqual(
+            formatter.map_link(37.3393939, -121.8949553),
+            "https://www.openstreetmap.org/?mlat=37.3394&mlon=-121.8950",
+        )
+
+    def test_coordinates_as_text_are_accepted(self):
+        self.assertIn("mlat=14.5995", formatter.map_link("14.5995", "120.9842"))
+
+    def test_missing_coordinates_give_none(self):
+        self.assertIsNone(formatter.map_link(None, 120.9842))
+        self.assertIsNone(formatter.map_link("north", "east"))
+
+    def test_coordinates_out_of_range_give_none(self):
+        self.assertIsNone(formatter.map_link(91, 0))
+        self.assertIsNone(formatter.map_link(0, -181))
+
+    def test_full_record_has_a_map_row(self):
+        rows = formatter.record_rows(FULL_RECORD)
+        self.assertEqual(rows[-1][0], "Map")
+        self.assertEqual(rows[-1][2], "link")
+
+    def test_map_link_is_not_divided_into_lines(self):
+        lines = formatter.format_record(FULL_RECORD).splitlines()
+        link = formatter.map_link(37.3393939, -121.8949553)
+        self.assertTrue(any(link in line for line in lines))
+        self.assertEqual(len(set(len(line) for line in lines)), 1)
+        # The table stays in the width of a standard terminal.
+        self.assertLessEqual(len(lines[0]), 80)
+
+
+class OptionalRowsTests(unittest.TestCase):
+    def names(self, record):
+        return [name for name, _, _ in formatter.record_rows(record)]
+
+    def test_host_name_row(self):
+        record = dict(FULL_RECORD, hostname="dns.google", hostname_error=None)
+        rows = formatter.record_rows(record)
+        self.assertEqual(rows[3], ("Host name", "dns.google", "plain"))
+
+    def test_host_name_error_is_a_warning(self):
+        record = dict(FULL_RECORD, hostname=None, hostname_error="No PTR record")
+        rows = formatter.record_rows(record)
+        self.assertEqual(rows[3], ("Host name", "No PTR record", "warning"))
+
+    def test_local_address_and_nat_rows(self):
+        record = dict(
+            FULL_RECORD,
+            local_address="192.168.1.25",
+            nat_status="NAT (the router changes the private address)",
+        )
+        rows = dict((name, value) for name, value, _ in formatter.record_rows(record))
+        self.assertEqual(rows["Local address"], "192.168.1.25")
+        self.assertTrue(rows["NAT status"].startswith("NAT"))
+
+    def test_no_optional_rows_without_the_keys(self):
+        names = self.names(FULL_RECORD)
+        for name in ("Host name", "Local address", "NAT status"):
+            self.assertNotIn(name, names)
+
+
 class FormatTextTests(unittest.TestCase):
     def test_all_lines_of_a_table_have_the_same_width(self):
         for record in (FULL_RECORD, NO_ADDRESS_RECORD):
