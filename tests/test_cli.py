@@ -160,6 +160,95 @@ class GivenAddressTests(unittest.TestCase):
         self.assertEqual(fake_geo.call_count, 2)
 
 
+@mock.patch("cincoip.cli.geo.lookup", return_value=dict(GEO_DATA))
+@mock.patch("cincoip.cli.api_client.fetch_public_ip", side_effect=fake_fetch)
+class Version11OptionTests(unittest.TestCase):
+    """Tests of the options of version 1.1.0: --rdns, --local, --file."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.folder)
+
+    def write(self, text):
+        path = os.path.join(self.folder, "addresses.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    @mock.patch(
+        "cincoip.cli.rdns.lookup",
+        return_value={"hostname": "dns.google", "error": None},
+    )
+    def test_rdns_shows_the_host_name(self, fake_rdns, fake_ip, fake_geo):
+        code, output, _ = run(["--ip", "8.8.8.8", "--rdns"])
+        self.assertEqual(code, 0)
+        self.assertIn("Host name", output)
+        self.assertIn("dns.google", output)
+        fake_rdns.assert_called_once_with("8.8.8.8")
+
+    @mock.patch("cincoip.cli.rdns.lookup")
+    def test_no_rdns_without_the_option(self, fake_rdns, fake_ip, fake_geo):
+        code, output, _ = run(["--ip", "8.8.8.8"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Host name", output)
+        fake_rdns.assert_not_called()
+
+    @mock.patch("cincoip.cli.local_net.local_address", return_value="192.168.1.25")
+    def test_local_shows_the_nat_status(self, fake_local, fake_ip, fake_geo):
+        code, output, _ = run(["-4", "--local", "--no-geo"])
+        self.assertEqual(code, 0)
+        self.assertIn("Local address", output)
+        self.assertIn("192.168.1.25", output)
+        self.assertIn("NAT (the router changes the private address)", output)
+        fake_local.assert_called_once_with(4)
+
+    @mock.patch("cincoip.cli.local_net.local_address")
+    def test_local_with_given_address_gives_a_note(self, fake_local, fake_ip, fake_geo):
+        code, output, errors = run(["--ip", "192.168.1.10", "--local"])
+        self.assertEqual(code, 0)
+        self.assertIn("--local applies only", errors)
+        self.assertNotIn("NAT status", output)
+        fake_local.assert_not_called()
+
+    def test_file_looks_up_each_address(self, fake_ip, fake_geo):
+        path = self.write("# test list\n8.8.8.8\n1.1.1.1, 10.0.0.1\n")
+        code, output, _ = run(["--file", path])
+        self.assertEqual(code, 0)
+        for address in ("8.8.8.8", "1.1.1.1", "10.0.0.1"):
+            self.assertIn("Lookup: %s" % address, output)
+        # 10.0.0.1 is private, thus only two location requests occur.
+        self.assertEqual(fake_geo.call_count, 2)
+        fake_ip.assert_not_called()
+
+    def test_file_and_ip_together(self, fake_ip, fake_geo):
+        path = self.write("1.1.1.1\n")
+        code, output, _ = run(["--ip", "8.8.8.8", "--file", path, "--no-geo"])
+        self.assertEqual(code, 0)
+        self.assertLess(output.index("Lookup: 8.8.8.8"), output.index("Lookup: 1.1.1.1"))
+
+    def test_file_to_csv(self, fake_ip, fake_geo):
+        path = self.write("8.8.8.8\n1.1.1.1\n")
+        report = os.path.join(self.folder, "report.csv")
+        code, _, errors = run(["--file", path, "--save", report])
+        self.assertEqual(code, 0)
+        self.assertIn("csv format", errors)
+        with open(report, encoding="utf-8") as handle:
+            self.assertEqual(len(handle.read().strip().splitlines()), 3)
+
+    def test_missing_file_gives_exit_code_1(self, fake_ip, fake_geo):
+        code, output, errors = run(["--file", os.path.join(self.folder, "no.txt")])
+        self.assertEqual(code, 1)
+        self.assertEqual(output, "")
+        self.assertIn("The address file was not read", errors)
+
+    def test_empty_file_gives_exit_code_1(self, fake_ip, fake_geo):
+        code, _, errors = run(["--file", self.write("# nothing\n")])
+        self.assertEqual(code, 1)
+        self.assertIn("contains no address", errors)
+
+
 class OptionTests(unittest.TestCase):
     def test_ipv4_and_ipv6_options_together_are_rejected(self):
         with self.assertRaises(SystemExit) as context:
@@ -170,6 +259,12 @@ class OptionTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as context:
             run(["--version"])
         self.assertEqual(context.exception.code, 0)
+
+    def test_version_is_1_1_0(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit):
+            cli.main(["--version"])
+        self.assertEqual(output.getvalue().strip(), "CincoIP 1.1.0")
 
 
 if __name__ == "__main__":
