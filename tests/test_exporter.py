@@ -59,6 +59,25 @@ class SaveReportTests(unittest.TestCase):
         self.assertEqual(rows[1]["address"], "")
         self.assertIn("IPv6 is not available", rows[1]["error"])
 
+    def test_csv_file_has_the_columns_of_version_1_1(self):
+        record = dict(FULL_RECORD)
+        record.update(
+            {
+                "hostname": "dns.google",
+                "hostname_error": None,
+                "local_address": "192.168.1.25",
+                "nat_status": "NAT (the router changes the private address)",
+            }
+        )
+        exporter.save_report([record, NO_ADDRESS_RECORD], self.path("r.csv"))
+        with open(self.path("r.csv"), encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(rows[0]["hostname"], "dns.google")
+        self.assertEqual(rows[0]["local_address"], "192.168.1.25")
+        self.assertTrue(rows[0]["nat_status"].startswith("NAT"))
+        # A record without the new keys gives empty cells.
+        self.assertEqual(rows[1]["hostname"], "")
+
     def test_folder_that_does_not_exist_raises_os_error(self):
         with self.assertRaises(OSError):
             exporter.save_report(
