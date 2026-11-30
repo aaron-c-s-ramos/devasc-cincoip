@@ -6,7 +6,8 @@ sets the format:
     .csv   one row for each address (a spreadsheet can open this file)
     other  the same table that the terminal shows, without colors
 
-Feature owner: Arnold Janssen S. Martinez (branch feature/export-docs).
+Feature owner: Arnold Janssen S. Martinez (branches feature/export-docs
+and feature/bulk-lookup).
 """
 
 import csv
@@ -20,6 +21,9 @@ CSV_COLUMNS = (
     ("label", "address", "version", "category")
     + GEO_KEYS
     + ("source", "error", "geo_error")
+    # Columns of version 1.1.0. The value is empty when the user does not
+    # select the option (--rdns or --local).
+    + ("hostname", "hostname_error", "local_address", "nat_status")
 )
 
 
