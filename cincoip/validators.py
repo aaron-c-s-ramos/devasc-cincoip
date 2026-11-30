@@ -68,6 +68,10 @@ def classify_ip(text):
     part of the larger private range, thus the special ranges come first.
     """
     address = parse_ip(text)
+    # Check for private addresses first, because most addresses on a
+    # local network are private.
+    if address.is_private:
+        return "private"
     if address.is_unspecified:
         return "unspecified"
     if address.is_loopback:
