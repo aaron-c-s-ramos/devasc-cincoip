@@ -1,8 +1,10 @@
 # CincoIP
 
+[![CI/CD](https://github.com/aaron-c-s-ramos/devasc-cincoip/actions/workflows/ci.yml/badge.svg)](https://github.com/aaron-c-s-ramos/devasc-cincoip/actions/workflows/ci.yml)
+
 CincoIP is a Python command-line application for network technicians. It shows the public IPv4 address and the public IPv6 address of the computer. For each address, it also shows the location, the internet service provider (ISP), the autonomous system number (ASN), and the country code.
 
-Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social Coding), Option 2: New Code - Create an IPv4/IPv6 Address Application.
+Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social Coding), Option 2: New Code - Create an IPv4/IPv6 Address Application. Version 1.1.0 is the result of DEVASC Project Activity 4 (Automated Software Testing and Deployment). It adds four backlog features and a CI/CD pipeline with GitHub Actions.
 
 ## Features
 
@@ -15,11 +17,16 @@ Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social C
 | 5 | Prints an aligned table with colors. The colors go off automatically when the output goes to a file. | `cincoip/formatter.py` |
 | 6 | Prints the report as JSON (`--json`) for use by other programs. | `cincoip/formatter.py` |
 | 7 | Saves the report to a text file, a JSON file, or a CSV file (`--save`). | `cincoip/exporter.py` |
-| 8 | Has 70 unit tests that send no network requests. | `tests/` |
+| 8 | Has 124 unit tests that send no network requests. | `tests/` |
+| 9 | Shows the local address of the computer and the NAT status (`--local`). New in 1.1.0. | `cincoip/local_net.py` |
+| 10 | Shows the host name of each address from its PTR record (`--rdns`). New in 1.1.0. | `cincoip/rdns.py` |
+| 11 | Looks up all the addresses in a text file (`--file`). New in 1.1.0. | `cincoip/bulk.py` |
+| 12 | Shows an OpenStreetMap link for the location. New in 1.1.0. | `cincoip/formatter.py` |
+| 13 | GitHub Actions does the tests on each commit, and publishes a container image after each merge to `main`. New in 1.1.0. | `.github/workflows/ci.yml`, `Dockerfile` |
 
 ## Requirements
 
-- Python 3.8 or later. The team did tests on Python 3.8 and Python 3.13.
+- Python 3.10 or later. The CI/CD pipeline does the tests on Python 3.10, 3.12, and 3.13 on Ubuntu, and on Python 3.13 on Windows.
 - The `requests` library.
 - An internet connection.
 - No API key is necessary.
@@ -44,7 +51,7 @@ On Linux and macOS, use `python3` if the `python` command is not available.
 ## Usage
 
 ```
-python main.py [-h] [-4 | -6] [--ip ADDRESS] [--no-geo] [--json] [--no-color] [--save FILE] [--version]
+python main.py [-h] [-4 | -6] [--ip ADDRESS] [--file FILE] [--rdns] [--local] [--no-geo] [--json] [--no-color] [--save FILE] [--version]
 ```
 
 | Option | Function |
@@ -53,6 +60,9 @@ python main.py [-h] [-4 | -6] [--ip ADDRESS] [--no-geo] [--json] [--no-color] [-
 | `-4`, `--ipv4-only` | Shows only the public IPv4 address. |
 | `-6`, `--ipv6-only` | Shows only the public IPv6 address. |
 | `--ip ADDRESS` | Looks up the address that you give. You can use this option more than one time. |
+| `--file FILE` | Looks up all the addresses in the file. Write one address on each line. Text after `#` is a comment. Maximum: 100 addresses. |
+| `--rdns` | Shows the host name of each address (reverse DNS, PTR record). |
+| `--local` | Shows the local address of the computer and the NAT status. Only for the addresses of the computer. |
 | `--no-geo` | Shows only the addresses. The application sends no location requests. |
 | `--json` | Prints the report as JSON. |
 | `--no-color` | Prints the table without colors. |
@@ -68,35 +78,68 @@ python main.py -4
 python main.py --ip 8.8.8.8 --ip 2001:4860:4860::8888
 python main.py --json --save report.json
 python main.py --save report.csv
+python main.py --local
+python main.py --ip 8.8.8.8 --rdns
+python main.py --file addresses.txt --save report.csv
 ```
 
-Exit codes: `0` = the report contains a minimum of one address. `1` = the report contains no address, or the save failed. `2` = the options are not correct.
+Example of an address file:
+
+```
+# Branch office routers
+8.8.8.8
+1.1.1.1, 9.9.9.9
+2001:4860:4860::8888   # Google DNS (IPv6)
+```
+
+Exit codes: `0` = the report contains a minimum of one address. `1` = the report contains no address, the address file was not read, or the save failed. `2` = the options are not correct.
+
+## Run with Docker
+
+The CI/CD pipeline publishes a container image to the GitHub Container Registry after each merge to `main` and after each version tag.
+
+```
+docker pull ghcr.io/aaron-c-s-ramos/devasc-cincoip:latest
+docker run --rm ghcr.io/aaron-c-s-ramos/devasc-cincoip:latest --ip 8.8.8.8 --rdns
+```
+
+To look up the addresses in a file, mount the folder of the file:
+
+```
+docker run --rm -v "$PWD:/data" ghcr.io/aaron-c-s-ramos/devasc-cincoip:latest --file /data/addresses.txt
+```
+
+The image tags: `latest` and `1.1.0` (the last version tag), `main` (the last merge to `main`), and `sha-<commit>` (each published commit).
 
 ## Sample output
 
-Command: `python main.py --ip 8.8.8.8`
+Command: `python main.py --ip 8.8.8.8 --rdns`
 
 ```
-CincoIP 1.0.0 - IP address report
-Generated: 2026-11-12 21:34:17 (local time)
+CincoIP 1.1.0 - IP address report
+Generated: 2026-11-29 14:05:12 (local time)
 
-+-------------------------------------------------+
-| Lookup: 8.8.8.8                                 |
-+--------------+----------------------------------+
-| Address      | 8.8.8.8                          |
-| IP version   | IPv4                             |
-| Address type | Public                           |
-| City         | San Jose                         |
-| Region       | California                       |
-| Country      | United States (US)               |
-| Coordinates  | 37.3393939, -121.8949553         |
-| Time zone    | America/Los_Angeles (UTC -08:00) |
-| ISP          | Google LLC                       |
-| Organization | Google LLC                       |
-| ASN          | AS15169                          |
-| Data source  | ipwho.is                         |
-+--------------+----------------------------------+
++---------------------------------------------------------------------------+
+| Lookup: 8.8.8.8                                                           |
++--------------+------------------------------------------------------------+
+| Address      | 8.8.8.8                                                    |
+| IP version   | IPv4                                                       |
+| Address type | Public                                                     |
+| Host name    | dns.google                                                 |
+| City         | San Jose                                                   |
+| Region       | California                                                 |
+| Country      | United States (US)                                         |
+| Coordinates  | 37.3393939, -121.8949553                                   |
+| Time zone    | America/Los_Angeles (UTC -08:00)                           |
+| ISP          | Google LLC                                                 |
+| Organization | Google LLC                                                 |
+| ASN          | AS15169                                                    |
+| Data source  | ipwho.is                                                   |
+| Map          | https://www.openstreetmap.org/?mlat=37.3394&mlon=-121.8950 |
++--------------+------------------------------------------------------------+
 ```
+
+The table does not divide the map link into lines. Thus the user can copy the full link.
 
 On a network that has no IPv6 connection, `python main.py` shows this table for IPv6:
 
@@ -115,7 +158,14 @@ On a network that has no IPv6 connection, `python main.py` shows this table for 
 devasc-cincoip/
 ├── main.py              Start file. Run this file.
 ├── requirements.txt     The necessary library.
+├── requirements-dev.txt Tools for the tests and the pipeline (coverage, flake8).
+├── Dockerfile           Instructions to build the container image.
+├── .dockerignore        Files that the container image does not need.
+├── .flake8              Settings of flake8.
 ├── README.md            This document.
+├── .github/
+│   └── workflows/
+│       └── ci.yml       The CI/CD pipeline (GitHub Actions).
 ├── cincoip/             The application package.
 │   ├── __init__.py      Name and version of the application.
 │   ├── api_client.py    HTTP requests and the public address lookup.
@@ -123,6 +173,9 @@ devasc-cincoip/
 │   ├── geo.py           Location, ISP, and ASN lookup with fallback.
 │   ├── formatter.py     Table output, colors, and JSON output.
 │   ├── exporter.py      Save to text, JSON, or CSV.
+│   ├── local_net.py     Local address and NAT detection.
+│   ├── rdns.py          Reverse DNS (host name) lookup.
+│   ├── bulk.py          Address list from a file.
 │   └── cli.py           Command-line options and the sequence of the program.
 ├── tests/               One test file for each module.
 └── docs/
@@ -137,17 +190,26 @@ devasc-cincoip/
 | `formatter.py` | Kristian Yuji M. Bagdoc | `feature/formatter` |
 | `exporter.py`, `README.md`, `docs/BACKLOG.md` | Arnold Janssen S. Martinez | `feature/export-docs` |
 | `cli.py`, `main.py` | Aaron Christopher S. Ramos | `feature/cli-integration` |
+| `.github/workflows/ci.yml`, `Dockerfile` | Aaron Christopher S. Ramos | `feature/ci-pipeline` |
+| `local_net.py` | Shean Terrence M. Bondoc | `feature/nat-detection` |
+| `rdns.py` | Martin Raymund C. Piñol | `feature/reverse-dns` |
+| `bulk.py`, CSV columns in `exporter.py` | Arnold Janssen S. Martinez | `feature/bulk-lookup` |
+| Map link and new rows in `formatter.py` | Kristian Yuji M. Bagdoc | `feature/map-link` |
+| Options of 1.1.0 in `cli.py`, this README, `docs/BACKLOG.md` | Aaron Christopher S. Ramos, Arnold Janssen S. Martinez | `feature/release-1.1` |
 
 ## How the application operates
 
 1. `main.py` calls `cli.main()`.
 2. `cli.py` reads the options with `argparse`.
-3. `api_client.fetch_public_ip()` sends a request to the ipify API for each IP version. The ipify API replies with the address that it sees.
-4. `validators.classify_ip()` gives the category of each address (for example public or private).
-5. `geo.lookup()` sends each public address to a location API. If the first API fails, the function tries the second API.
-6. `cli.make_record()` puts the data of each address into one dictionary (the record).
-7. `formatter.py` changes the records into a table or into JSON. `cli.py` prints the result.
-8. If the user gives `--save`, `exporter.save_report()` writes the file.
+3. If the user gives `--file`, `bulk.read_addresses()` reads the addresses from the file. If the user gives `--ip` or `--file`, the application uses those addresses and not the addresses of the computer.
+4. `api_client.fetch_public_ip()` sends a request to the ipify API for each IP version. The ipify API replies with the address that it sees.
+5. `validators.classify_ip()` gives the category of each address (for example public or private).
+6. If the user gives `--rdns`, `rdns.lookup()` gets the host name of each address.
+7. `geo.lookup()` sends each public address to a location API. If the first API fails, the function tries the second API.
+8. If the user gives `--local`, `local_net.check()` finds the local address and compares it with the public address.
+9. `cli.make_record()` puts the data of each address into one dictionary (the record).
+10. `formatter.py` changes the records into a table or into JSON. `cli.py` prints the result.
+11. If the user gives `--save`, `exporter.save_report()` writes the file.
 
 ### The record
 
@@ -162,6 +224,10 @@ All the modules use the same dictionary for one address:
 | `error` | The cause when there is no address, or `None`. |
 | `geo` | The location dictionary, or `None`. Its keys are in `geo.GEO_KEYS`, plus `source`. |
 | `geo_error` | The cause when there is no location data, or `None`. |
+| `hostname` | Only with `--rdns`. The host name, or `None`. |
+| `hostname_error` | Only with `--rdns`. The cause when there is no host name, or `None`. |
+| `local_address` | Only with `--local`. The local address of the computer, or `None`. |
+| `nat_status` | Only with `--local`. The NAT status as text. |
 
 ## The APIs
 
@@ -182,7 +248,30 @@ Run all the tests from the top folder of the project:
 python -m unittest -v
 ```
 
-The tests use `unittest.mock` to replace the API replies. Thus the tests operate without an internet connection, and they do not use the API quota. Each module has one test file with the same name (`cincoip/geo.py` and `tests/test_geo.py`).
+The tests use `unittest.mock` to replace the API replies, the DNS replies, and the sockets. Thus the tests operate without an internet connection, and they do not use the API quota. Each module has one test file with the same name (`cincoip/geo.py` and `tests/test_geo.py`).
+
+Run the same checks as the CI/CD pipeline:
+
+```
+python -m pip install -r requirements-dev.txt
+python -m flake8 .
+python -m coverage run -m unittest
+python -m coverage report --fail-under=90
+```
+
+## CI/CD pipeline
+
+GitHub Actions runs the workflow `.github/workflows/ci.yml` on each push to each branch, on each pull request to `main`, and on each version tag.
+
+| Job | What it does | When it runs |
+|---|---|---|
+| Lint (flake8) | Examines the code for errors and style. | Each run |
+| Test | Runs the 124 unit tests with coverage on Ubuntu (Python 3.10, 3.12, 3.13) and Windows (Python 3.13). The coverage must be 90% or more. | Each run |
+| Container build and smoke test | Builds the Docker image and runs it two times. | Each run |
+| CI passed | Fails if one of the jobs before it fails. Branch protection requires this check. | Each run |
+| Deploy image to GHCR | Publishes the image to `ghcr.io`. On a version tag, it also makes a GitHub release. | Only after a push to `main` or a `v*` tag, and only if "CI passed" passes |
+
+Branch protection on `main` requires a pull request, one approval, and the "CI passed" check. Thus a change that breaks a test cannot go into `main`.
 
 ## Known limits
 
@@ -209,8 +298,11 @@ For each change, add a test to the applicable file in `tests/`.
 2. Make one branch for each feature: `git checkout -b feature/<name>`.
 3. Commit small changes with clear messages.
 4. Push the branch and open a pull request on GitHub.
-5. A different team member reviews the pull request and runs the tests.
-6. After the approval, merge the pull request and delete the branch.
+5. GitHub Actions runs the CI/CD pipeline automatically. Wait for the "CI passed" check.
+6. A different team member reviews the pull request.
+7. If a check fails, open the failed job in the Actions tab, find the failed test, fix the code, and push again to the same branch.
+8. After the "CI passed" check and the approval, merge the pull request and delete the branch.
+9. To release a version, push a tag (for example `git tag v1.1.0` and `git push origin v1.1.0`). The pipeline then publishes the image and makes the release.
 
 ## Backlog
 
@@ -222,8 +314,8 @@ Refer to [docs/BACKLOG.md](docs/BACKLOG.md) for the list of enhancements for a f
 |---|---|
 | Martin Raymund C. Piñol | Scrum Leader, developer |
 | Kristian Yuji M. Bagdoc | Recorder, developer |
-| Aaron Christopher S. Ramos | Technical Lead and Repository Maintainer, developer |
-| Shean Terrence M. Bondoc | QA Tester, developer |
+| Aaron Christopher S. Ramos | Technical Lead, Repository Maintainer, and DevOps Lead (CI/CD pipeline), developer |
+| Shean Terrence M. Bondoc | QA Tester and test gate owner, developer |
 | Arnold Janssen S. Martinez | Documentation Lead, developer |
 
 DEVASC, section 4ITB, University of Santo Tomas.
