@@ -197,6 +197,31 @@ jobs:
           for TAG in $TAGS; do ARGS="$ARGS --tag $TAG"; done
           docker build $ARGS .
 
+      # A version tag must point to a commit whose version is the same.
+      # In Project Activity 4, the first tag v1.1.0 pointed to an older
+      # commit, and the image had version 1.0.0 code. This step runs
+      # "python main.py --version" in the built image (the image entry
+      # point is "python main.py"). If the output is not "CincoIP" and the
+      # tag without "v", the step fails, and the job does not push the
+      # image or make the release.
+      - name: Check that the tag matches the application version
+        if: ${{ github.ref_type == 'tag' }}
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          FIRST_TAG="${TAGS%% *}"
+          EXPECTED="CincoIP ${REF_NAME#v}"
+          ACTUAL="$(docker run --rm "$FIRST_TAG" --version | tr -d '\r')"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::The tag $REF_NAME does not match the application version."
+            echo "Expected: $EXPECTED"
+            echo "Actual:   $ACTUAL"
+            echo "Delete the tag, run git pull on main, and tag the newest commit."
+            exit 1
+          fi
+          echo "Tag check OK: $ACTUAL"
+
       - name: Push the image
         env:
           TAGS: ${{ steps.tags.outputs.list }}
