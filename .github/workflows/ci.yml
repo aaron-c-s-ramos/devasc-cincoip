@@ -53,6 +53,23 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v6
 
+      # The tests do not find a file outside the cincoip and tests folders.
+      # Such a file gives green checks, but it does not change the
+      # application (pull request #13 of Project Activity 4). This step
+      # fails if a tracked file is outside the permitted folders and root
+      # files. Add a new top-level file or folder to the two lists first.
+      - name: Check the repository layout
+        run: |
+          allowed_dirs='^(cincoip|tests|docs|\.github)/'
+          allowed_files='^(README\.md|main\.py|Dockerfile|requirements\.txt|requirements-dev\.txt|\.flake8|\.gitignore|\.dockerignore)$'
+          bad=$(git ls-files | grep -vE "$allowed_dirs" | grep -vE "$allowed_files" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Files outside the permitted folders and root files:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "Repository layout OK: $(git ls-files | wc -l) tracked files."
+
       - name: Set up Python 3.13
         uses: actions/setup-python@v6
         with:
