@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SAMPLE DATA for the unit tests and for demonstrations without a device.
+     The structure is the structure of a NETCONF get-config reply of
+     IOS XE 17 (Cisco-IOS-XE-native model). The values are sample values.
+     This configuration fails all 8 rules of the team baseline. -->
+<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native">
+    <version>17.12</version>
+    <hostname>Cat8kv-AlwaysOn</hostname>
+    <banner>
+      <motd>
+        <banner>Welcome to the DevNet Sandbox for Cat8000V and IOS XE</banner>
+      </motd>
+    </banner>
+    <service>
+      <timestamps>
+        <debug><datetime><msec/></datetime></debug>
+        <log><datetime><msec/></datetime></log>
+      </timestamps>
+    </service>
+    <ip>
+      <domain>
+        <name>cisco.com</name>
+      </domain>
+      <http xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-http">
+        <authentication><local/></authentication>
+        <server>true</server>
+        <secure-server>true</secure-server>
+      </http>
+    </ip>
+    <interface>
+      <GigabitEthernet>
+        <name>1</name>
+        <description>MANAGEMENT INTERFACE - DON'T TOUCH ME</description>
+        <ip><address><dhcp/></address></ip>
+      </GigabitEthernet>
+      <GigabitEthernet>
+        <name>2</name>
+        <shutdown/>
+      </GigabitEthernet>
+      <GigabitEthernet>
+        <name>3</name>
+        <shutdown/>
+      </GigabitEthernet>
+    </interface>
+  </native>
+</data>

@@ -58,10 +58,12 @@ jobs:
       # application (pull request #13 of Project Activity 4). This step
       # fails if a tracked file is outside the permitted folders and root
       # files. Add a new top-level file or folder to the two lists first.
+      # The Alternative Assessment added netaudit/, jenkins/, audit.py,
+      # Jenkinsfile, and .env.example (branch feature/auditor-foundation).
       - name: Check the repository layout
         run: |
-          allowed_dirs='^(cincoip|tests|docs|\.github)/'
-          allowed_files='^(README\.md|main\.py|Dockerfile|requirements\.txt|requirements-dev\.txt|\.flake8|\.gitignore|\.dockerignore)$'
+          allowed_dirs='^(cincoip|netaudit|jenkins|tests|docs|\.github)/'
+          allowed_files='^(README\.md|main\.py|audit\.py|Jenkinsfile|Dockerfile|requirements\.txt|requirements-dev\.txt|\.env\.example|\.flake8|\.gitignore|\.dockerignore)$'
           bad=$(git ls-files | grep -vE "$allowed_dirs" | grep -vE "$allowed_files" || true)
           if [ -n "$bad" ]; then
             echo "::error::Files outside the permitted folders and root files:"
