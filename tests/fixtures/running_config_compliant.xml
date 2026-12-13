@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SAMPLE DATA for the unit tests. This configuration obeys all the rules
+     of the team baseline (netaudit/baselines/ios_xe_standard.json). -->
+<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native">
+    <version>17.12</version>
+    <hostname>CDM-EDGE-01</hostname>
+    <banner>
+      <motd>
+        <banner>Authorized access only. Cinco De Mayo lab router.</banner>
+      </motd>
+    </banner>
+    <service>
+      <password-encryption/>
+    </service>
+    <ip>
+      <domain>
+        <name>cincodemayo.lab</name>
+      </domain>
+      <http xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-http">
+        <server>false</server>
+        <secure-server>true</secure-server>
+      </http>
+    </ip>
+    <logging>
+      <host>
+        <ipv4-host-list>
+          <ipv4-host>10.10.20.50</ipv4-host>
+        </ipv4-host-list>
+      </host>
+    </logging>
+    <ntp>
+      <server xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-ntp">
+        <server-list>
+          <ip-address>216.239.35.0</ip-address>
+        </server-list>
+      </server>
+    </ntp>
+    <interface>
+      <GigabitEthernet>
+        <name>1</name>
+        <description>MANAGEMENT</description>
+      </GigabitEthernet>
+      <GigabitEthernet>
+        <name>2</name>
+        <description>UPLINK TO CORE</description>
+      </GigabitEthernet>
+    </interface>
+  </native>
+</data>

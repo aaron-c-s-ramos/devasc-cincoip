@@ -1,3 +1,9 @@
+# Settings with passwords and tokens (copy .env.example to .env)
+.env
+
+# Running configurations that CincoAudit saves (--save-xml)
+running_config.xml
+
 # Python cache files
 __pycache__/
 *.py[cod]
