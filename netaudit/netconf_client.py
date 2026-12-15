@@ -24,8 +24,9 @@ class NetconfError(Exception):
 
 
 def supports_native_model(capabilities):
-    """Return True when a capability names the Cisco-IOS-XE-native module."""
-    return any(f"module={NATIVE_MODULE}" in str(item) for item in capabilities)
+    """Return True when the hello names the native module or the YANG library."""
+    return any(f"module={NATIVE_MODULE}" in str(item)
+               or ":yang-library:" in str(item) for item in capabilities)
 
 
 def fetch_running_config(host, username, password, port=DEFAULT_PORT,
