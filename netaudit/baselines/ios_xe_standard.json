@@ -1,0 +1,75 @@
+{
+  "name": "Cinco De Mayo IOS XE configuration standard",
+  "version": "1.0",
+  "yang_module": "Cisco-IOS-XE-native",
+  "namespaces": {
+    "ios": "http://cisco.com/ns/yang/Cisco-IOS-XE-native",
+    "ios-ntp": "http://cisco.com/ns/yang/Cisco-IOS-XE-ntp",
+    "ios-http": "http://cisco.com/ns/yang/Cisco-IOS-XE-http"
+  },
+  "rules": [
+    {
+      "id": "R01",
+      "title": "Host name obeys the naming standard",
+      "path": "ios:hostname",
+      "check": "pattern",
+      "expected": "CDM-[A-Z0-9-]+",
+      "severity": "low"
+    },
+    {
+      "id": "R02",
+      "title": "Domain name is set",
+      "path": "ios:ip/ios:domain/ios:name",
+      "check": "equals",
+      "expected": "cincodemayo.lab",
+      "severity": "low"
+    },
+    {
+      "id": "R03",
+      "title": "MOTD banner warns unauthorized users",
+      "path": "ios:banner/ios:motd/ios:banner",
+      "check": "contains",
+      "expected": "Authorized access only",
+      "severity": "medium"
+    },
+    {
+      "id": "R04",
+      "title": "Service password-encryption is on",
+      "path": "ios:service/ios:password-encryption",
+      "check": "present",
+      "severity": "high"
+    },
+    {
+      "id": "R05",
+      "title": "HTTP server (port 80) is off",
+      "path": "ios:ip/ios-http:http/ios-http:server",
+      "check": "equals",
+      "expected": "false",
+      "severity": "high"
+    },
+    {
+      "id": "R06",
+      "title": "NTP server is time.google.com",
+      "path": "ios:ntp/ios-ntp:server/ios-ntp:server-list/ios-ntp:ip-address",
+      "check": "includes",
+      "expected": "216.239.35.0",
+      "severity": "medium"
+    },
+    {
+      "id": "R07",
+      "title": "Syslog server is set",
+      "path": "ios:logging/ios:host/ios:ipv4-host-list/ios:ipv4-host",
+      "check": "present",
+      "severity": "medium"
+    },
+    {
+      "id": "R08",
+      "title": "Each GigabitEthernet port has a description",
+      "path": "ios:interface/ios:GigabitEthernet",
+      "check": "each_has",
+      "expected": "ios:description",
+      "key": "ios:name",
+      "severity": "low"
+    }
+  ]
+}
