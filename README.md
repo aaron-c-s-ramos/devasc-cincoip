@@ -1,12 +1,144 @@
-# CincoIP
+# devasc-cincoip
 
 [![CI/CD](https://github.com/aaron-c-s-ramos/devasc-cincoip/actions/workflows/ci.yml/badge.svg)](https://github.com/aaron-c-s-ramos/devasc-cincoip/actions/workflows/ci.yml)
+
+This repository holds the two applications of team Cinco De Mayo (DEVASC, IT26210, UST 4ITB):
+
+| Application | Purpose | Activity |
+|---|---|---|
+| **CincoAudit** (`audit.py`, `netaudit/`) | Automated network configuration auditor: NETCONF, YANG, Webex Teams, Jenkins | Alternative Assessment (Final Exam Equivalent) |
+| **CincoIP** (`main.py`, `cincoip/`) | Public IPv4 and IPv6 address information | Project Activities 3 and 4 |
+
+## CincoAudit - Automated Network Configuration Auditor
+
+CincoAudit is a Python command-line tool for Level 1 (L1) Support Engineers. It reads the running configuration of a Cisco IOS XE device with NETCONF. It compares the configuration with a team standard that uses paths of the `Cisco-IOS-XE-native` YANG data model. When it finds a discrepancy, it sends an alert to a Webex space through the Webex REST API over HTTPS. Jenkins runs the unit tests and the audit after each commit to `main`.
+
+### How CincoAudit operates
+
+```
+GitHub (push to main) --webhook--> ngrok --> Jenkins
+                                              |  1. Set up Python
+                                              |  2. Lint (flake8)
+                                              |  3. Unit tests (215 tests)
+                                              |  4. Audit the device
+                                              v
+       IOS XE device <--NETCONF get-config (SSH, port 830)-- audit.py
+                                              |
+              baselines/ios_xe_standard.json  |  compare.py: 8 YANG path rules
+                                              v
+       Webex space "Cinco De Mayo L1 Support" <--HTTPS POST /v1/messages-- webex.py
+```
+
+### Features
+
+| No. | Feature | Module | Owner |
+|---|---|---|---|
+| 1 | Connects to the device with NETCONF over SSH (port 830), makes sure that the device supports the `Cisco-IOS-XE-native` model, and reads the running configuration with `<get-config>` and a subtree filter. | `netaudit/netconf_client.py` | Martin Raymund C. Piñol |
+| 2 | Compares the configuration with 8 rules. Each rule gives a YANG path, a check type, and the expected value. | `netaudit/compare.py`, `netaudit/baselines/ios_xe_standard.json` | Shean Terrence M. Bondoc |
+| 3 | Sends a Markdown alert with each discrepancy to the Webex space. Sends the result of each Jenkins build. Lists the spaces of the bot. | `netaudit/webex.py` | Kristian Yuji M. Bagdoc |
+| 4 | Prints the results as a table with colors, or as JSON. | `netaudit/report.py` | Arnold Janssen S. Martinez |
+| 5 | Command-line options, `.env` settings, exit codes, and the Jenkins pipeline. | `netaudit/cli.py`, `audit.py`, `Jenkinsfile`, `jenkins/Dockerfile` | Aaron Christopher S. Ramos |
+
+### The baseline (team standard)
+
+| ID | Check | YANG path (`/ios:native/...`) | Expected |
+|---|---|---|---|
+| R01 | Host name obeys the naming standard | `ios:hostname` | matches `CDM-[A-Z0-9-]+` |
+| R02 | Domain name is set | `ios:ip/ios:domain/ios:name` | `cincodemayo.lab` |
+| R03 | MOTD banner warns unauthorized users | `ios:banner/ios:motd/ios:banner` | contains `Authorized access only` |
+| R04 | Service password-encryption is on | `ios:service/ios:password-encryption` | configured |
+| R05 | HTTP server (port 80) is off | `ios:ip/ios-http:http/ios-http:server` | `false` |
+| R06 | NTP server is time.google.com | `ios:ntp/ios-ntp:server/ios-ntp:server-list/ios-ntp:ip-address` | includes `216.239.35.0` |
+| R07 | Syslog server is set | `ios:logging/ios:host/ios:ipv4-host-list/ios:ipv4-host` | configured |
+| R08 | Each GigabitEthernet port has a description | `ios:interface/ios:GigabitEthernet` | `description` on each item |
+
+To change the standard, edit `netaudit/baselines/ios_xe_standard.json`. Check types: `equals`, `pattern`, `contains`, `includes`, `present`, `absent`, `each_has`.
+
+### Installation
+
+```
+git clone https://github.com/aaron-c-s-ramos/devasc-cincoip.git
+cd devasc-cincoip
+python -m pip install -r requirements.txt
+copy .env.example .env
+```
+
+On Linux and macOS, use `cp .env.example .env` and `python3`. Write the device and Webex values in `.env`. Git ignores `.env`. Never commit it.
+
+| Variable | Value |
+|---|---|
+| `NETCONF_HOST` | Address of the IOS XE device. The DevNet Always-On sandbox page gives the current address. |
+| `NETCONF_PORT` | `830` |
+| `NETCONF_USERNAME`, `NETCONF_PASSWORD` | Device credentials from the sandbox page |
+| `WEBEX_TOKEN` | Access token of the Webex bot |
+| `WEBEX_ROOM_ID` | ID of the Webex space (`python audit.py --list-rooms` shows it) |
+
+### Usage
+
+```
+python audit.py [--host HOST] [--port PORT] [--xml-file FILE] [--baseline FILE] [--show-config] [--save-xml FILE] [--json] [--no-color] [--notify] [--list-rooms] [--build-status STATUS] [--version]
+```
+
+| Command | Result |
+|---|---|
+| `python audit.py` | Audits the device in `.env` and prints the report. |
+| `python audit.py --show-config` | Prints the running configuration XML first. |
+| `python audit.py --notify` | Sends a Webex alert when the device has a discrepancy. |
+| `python audit.py --xml-file tests/fixtures/running_config_sample.xml` | Audits a saved file (no device necessary). |
+| `python audit.py --json` | Prints the report as JSON. |
+| `python audit.py --list-rooms` | Lists the Webex spaces of the bot and their IDs. |
+
+Exit codes: `0` = compliant, `1` = discrepancies found, `2` = error.
+
+### Sample output
+
+Command: `python audit.py --xml-file tests/fixtures/running_config_sample.xml --no-color` (sample data)
+
+```
+CincoAudit 1.0.0 - baseline: Cinco De Mayo IOS XE configuration standard
+Configuration audit of tests/fixtures/running_config_sample.xml
++-----+--------+----------------------------------------------+--------------------------+--------------------------+
+| ID  | Status | Check                                        | Expected                 | Actual                   |
++-----+--------+----------------------------------------------+--------------------------+--------------------------+
+| R01 | FAIL   | Host name obeys the naming standard          | CDM-[A-Z0-9-]+           | Cat8kv-AlwaysOn          |
+| R02 | FAIL   | Domain name is set                           | cincodemayo.lab          | cisco.com                |
+| R03 | FAIL   | MOTD banner warns unauthorized users         | Authorized access only   | Welcome to the DevNet... |
+| R04 | FAIL   | Service password-encryption is on            | configured               | -                        |
+| R05 | FAIL   | HTTP server (port 80) is off                 | false                    | true                     |
+| R06 | FAIL   | NTP server is time.google.com                | 216.239.35.0             | -                        |
+| R07 | FAIL   | Syslog server is set                         | configured               | -                        |
+| R08 | FAIL   | Each GigabitEthernet port has a description  | description on each item | missing on GigabitEth... |
++-----+--------+----------------------------------------------+--------------------------+--------------------------+
+Result: 8 checks, 0 passed, 8 failed.
+```
+
+### Jenkins pipeline
+
+The `Jenkinsfile` has four stages: Set up Python, Lint, Unit tests, and Audit the device. A discrepancy makes the build UNSTABLE and sends a Webex alert. After each build, Jenkins sends the build result to the Webex space. Jenkins keeps the device credentials and the Webex values as credentials (`iosxe-netconf`, `webex-bot-token`, `webex-room-id`), not in the repository.
+
+Run Jenkins with Python in Docker:
+
+```
+docker build --tag cincoaudit-jenkins jenkins
+docker run --detach --name jenkins --publish 8080:8080 --volume jenkins_home:/var/jenkins_home --restart unless-stopped cincoaudit-jenkins
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) still examines each pull request. Branch protection on `main` requires its "CI passed" check and one approval.
+
+### Limitations
+
+- CincoAudit reads the configuration. It does not change the device.
+- It supports Cisco IOS XE with the `Cisco-IOS-XE-native` model only.
+- It accepts an unknown SSH host key (`hostkey_verify=False`). This setting is permitted in a lab only.
+- It audits one device in each run.
+
+## CincoIP (Project Activities 3 and 4)
 
 CincoIP is a Python command-line application for network technicians. It shows the public IPv4 address and the public IPv6 address of the computer. For each address, it also shows the location, the internet service provider (ISP), the autonomous system number (ASN), and the country code.
 
 Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social Coding), Option 2: New Code - Create an IPv4/IPv6 Address Application. Version 1.1.0 is the result of DEVASC Project Activity 4 (Automated Software Testing and Deployment). It adds four backlog features and a CI/CD pipeline with GitHub Actions.
 
-## Features
+### Features
 
 | No. | Feature | Module |
 |---|---|---|
@@ -24,14 +156,14 @@ Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social C
 | 12 | Shows an OpenStreetMap link for the location. New in 1.1.0. | `cincoip/formatter.py` |
 | 13 | GitHub Actions does the tests on each commit, and publishes a container image after each merge to `main`. New in 1.1.0. | `.github/workflows/ci.yml`, `Dockerfile` |
 
-## Requirements
+### Requirements
 
 - Python 3.10 or later. The CI/CD pipeline does the tests on Python 3.10, 3.12, and 3.13 on Ubuntu, and on Python 3.13 on Windows.
 - The `requests` library.
 - An internet connection.
 - No API key is necessary.
 
-## Installation
+### Installation
 
 1. Clone the repository.
 
@@ -48,7 +180,7 @@ Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social C
 
 On Linux and macOS, use `python3` if the `python` command is not available.
 
-## Usage
+### Usage
 
 ```
 python main.py [-h] [-4 | -6] [--ip ADDRESS] [--file FILE] [--rdns] [--local] [--no-geo] [--json] [--no-color] [--save FILE] [--version]
@@ -94,7 +226,7 @@ Example of an address file:
 
 Exit codes: `0` = the report contains a minimum of one address. `1` = the report contains no address, the address file was not read, or the save failed. `2` = the options are not correct.
 
-## Run with Docker
+### Run with Docker
 
 The CI/CD pipeline publishes a container image to the GitHub Container Registry after each merge to `main` and after each version tag.
 
@@ -111,7 +243,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/aaron-c-s-ramos/devasc-cincoip:latest --
 
 The image tags: `latest` and `1.1.0` (the last version tag), `main` (the last merge to `main`), and `sha-<commit>` (each published commit).
 
-## Sample output
+### Sample output
 
 Command: `python main.py --ip 8.8.8.8 --rdns`
 
@@ -152,7 +284,7 @@ On a network that has no IPv6 connection, `python main.py` shows this table for 
 +--------+--------------------------------------------+
 ```
 
-## Structure of the project
+### Structure of the project
 
 ```
 devasc-cincoip/
@@ -197,7 +329,7 @@ devasc-cincoip/
 | Map link and new rows in `formatter.py` | Kristian Yuji M. Bagdoc | `feature/map-link` |
 | Options of 1.1.0 in `cli.py`, this README, `docs/BACKLOG.md` | Aaron Christopher S. Ramos, Arnold Janssen S. Martinez | `feature/release-1.1` |
 
-## How the application operates
+### How the application operates
 
 1. `main.py` calls `cli.main()`.
 2. `cli.py` reads the options with `argparse`.
@@ -211,7 +343,7 @@ devasc-cincoip/
 10. `formatter.py` changes the records into a table or into JSON. `cli.py` prints the result.
 11. If the user gives `--save`, `exporter.save_report()` writes the file.
 
-### The record
+#### The record
 
 All the modules use the same dictionary for one address:
 
@@ -229,7 +361,7 @@ All the modules use the same dictionary for one address:
 | `local_address` | Only with `--local`. The local address of the computer, or `None`. |
 | `nat_status` | Only with `--local`. The NAT status as text. |
 
-## The APIs
+### The APIs
 
 No API in this table uses an API key on its free endpoint.
 
@@ -240,7 +372,7 @@ No API in this table uses an API key on its free endpoint.
 | [ipwho.is](https://ipwhois.io/documentation) | Location, ISP, ASN (first API) | `https://ipwho.is/{address}` | Free limit: 1,000 requests each day for each client IP address. HTTP status 429 when the limit is exceeded. |
 | [ipapi.co](https://ipapi.co/api/) | Location, ISP, ASN (fallback API) | `https://ipapi.co/{address}/json/` | HTTP status 429 with the reason `RateLimited` when the quota is exceeded. The documentation page does not give the free limit. |
 
-## Tests
+### Tests
 
 Run all the tests from the top folder of the project:
 
@@ -259,7 +391,7 @@ python -m coverage run -m unittest
 python -m coverage report --fail-under=90
 ```
 
-## CI/CD pipeline
+### CI/CD pipeline
 
 GitHub Actions runs the workflow `.github/workflows/ci.yml` on each push to each branch, on each pull request to `main`, and on each version tag.
 
@@ -273,14 +405,14 @@ GitHub Actions runs the workflow `.github/workflows/ci.yml` on each push to each
 
 Branch protection on `main` requires a pull request, one approval, and the "CI passed" check. Thus a change that breaks a test cannot go into `main`.
 
-## Known limits
+### Known limits
 
 - The location of an IP address is an estimate. It usually shows the city of the ISP equipment, not the address of the user.
 - If the computer uses a VPN or a proxy, the application shows the address of the VPN or the proxy.
 - Many Philippine networks have no IPv6 connection. On those networks, the IPv6 table shows the status message.
 - A large number of users behind one shared address (for example on a campus network) can use the daily quota of a free API. The fallback API decreases this risk.
 
-## How to continue the project
+### How to continue the project
 
 **Add a location API.** Refer to the instructions at the top of `cincoip/geo.py`. Write one function that returns the keys in `GEO_KEYS`, then add it to `PROVIDERS`.
 
@@ -292,7 +424,7 @@ Branch protection on `main` requires a pull request, one approval, and the "CI p
 
 For each change, add a test to the applicable file in `tests/`.
 
-## Git workflow
+### Git workflow
 
 1. The `main` branch always contains code that operates. Do not commit directly to `main`.
 2. Make one branch for each feature: `git checkout -b feature/<name>`.
@@ -304,11 +436,11 @@ For each change, add a test to the applicable file in `tests/`.
 8. After the "CI passed" check and the approval, merge the pull request and delete the branch.
 9. To release a version, push a tag (for example `git tag v1.1.0` and `git push origin v1.1.0`). The pipeline then publishes the image and makes the release.
 
-## Backlog
+### Backlog
 
 Refer to [docs/BACKLOG.md](docs/BACKLOG.md) for the list of enhancements for a future revision.
 
-## Team Cinco De Mayo
+### Team Cinco De Mayo
 
 | Member | Role |
 |---|---|
