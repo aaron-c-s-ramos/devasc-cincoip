@@ -33,7 +33,7 @@ GitHub (push to main) --webhook--> ngrok --> Jenkins
 
 | No. | Feature | Module | Owner |
 |---|---|---|---|
-| 1 | Connects to the device with NETCONF over SSH (port 830), makes sure that the device supports the `Cisco-IOS-XE-native` model, and reads the running configuration with `<get-config>` and a subtree filter. | `netaudit/netconf_client.py` | Martin Raymund C. Piñol |
+| 1 | Connects to the device with NETCONF over SSH (port 830), makes sure that the NETCONF hello names the `Cisco-IOS-XE-native` module or the YANG library capability, and reads the running configuration with `<get-config>` and a subtree filter. | `netaudit/netconf_client.py` | Martin Raymund C. Piñol |
 | 2 | Compares the configuration with 8 rules. Each rule gives a YANG path, a check type, and the expected value. | `netaudit/compare.py`, `netaudit/baselines/ios_xe_standard.json` | Shean Terrence M. Bondoc |
 | 3 | Sends a Markdown alert with each discrepancy to the Webex space. Sends the result of each Jenkins build. Lists the spaces of the bot. | `netaudit/webex.py` | Kristian Yuji M. Bagdoc |
 | 4 | Prints the results as a table with colors, or as JSON. | `netaudit/report.py` | Arnold Janssen S. Martinez |
@@ -76,7 +76,7 @@ On Linux and macOS, use `cp .env.example .env` and `python3`. Write the device a
 ### Usage
 
 ```
-python audit.py [--host HOST] [--port PORT] [--xml-file FILE] [--baseline FILE] [--show-config] [--save-xml FILE] [--json] [--no-color] [--notify] [--list-rooms] [--build-status STATUS] [--version]
+python audit.py [-h] [--host HOST] [--port PORT] [--xml-file FILE] [--baseline FILE] [--show-config] [--save-xml FILE] [--json] [--no-color] [--notify] [--list-rooms] [--build-status STATUS] [--build-name BUILD_NAME] [--build-url BUILD_URL] [--version]
 ```
 
 | Command | Result |
@@ -87,6 +87,7 @@ python audit.py [--host HOST] [--port PORT] [--xml-file FILE] [--baseline FILE] 
 | `python audit.py --xml-file tests/fixtures/running_config_sample.xml` | Audits a saved file (no device necessary). |
 | `python audit.py --json` | Prints the report as JSON. |
 | `python audit.py --list-rooms` | Lists the Webex spaces of the bot and their IDs. |
+| `python audit.py --build-status SUCCESS --build-name "CincoAudit #12" --build-url URL` | Sends a Jenkins build result to the Webex space, then stops. The `Jenkinsfile` uses this command after each build. |
 
 Exit codes: `0` = compliant, `1` = discrepancies found, `2` = error.
 
@@ -159,7 +160,7 @@ Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social C
 ### Requirements
 
 - Python 3.10 or later. The CI/CD pipeline does the tests on Python 3.10, 3.12, and 3.13 on Ubuntu, and on Python 3.13 on Windows.
-- The `requests` library.
+- The `requests` library. The `requirements.txt` file also installs `ncclient`, which only CincoAudit uses.
 - An internet connection.
 - No API key is necessary.
 
@@ -172,7 +173,7 @@ Team Cinco De Mayo made this application for DEVASC Project Activity 3 (Social C
    cd devasc-cincoip
    ```
 
-2. Install the library.
+2. Install the libraries.
 
    ```
    python -m pip install -r requirements.txt
@@ -288,16 +289,31 @@ On a network that has no IPv6 connection, `python main.py` shows this table for 
 
 ```
 devasc-cincoip/
-├── main.py              Start file. Run this file.
-├── requirements.txt     The necessary library.
+├── main.py              Start file of CincoIP. Run this file.
+├── audit.py             Start file of CincoAudit.
+├── requirements.txt     The necessary libraries (requests, ncclient).
 ├── requirements-dev.txt Tools for the tests and the pipeline (coverage, flake8).
-├── Dockerfile           Instructions to build the container image.
+├── Dockerfile           Instructions to build the CincoIP container image.
 ├── .dockerignore        Files that the container image does not need.
+├── Jenkinsfile          The Jenkins pipeline of CincoAudit.
+├── .env.example         Template of the CincoAudit settings (.env).
 ├── .flake8              Settings of flake8.
+├── .gitignore           Files that Git does not track (for example .env).
 ├── README.md            This document.
 ├── .github/
 │   └── workflows/
 │       └── ci.yml       The CI/CD pipeline (GitHub Actions).
+├── jenkins/
+│   └── Dockerfile       Jenkins server image with Python.
+├── netaudit/            The CincoAudit package.
+│   ├── __init__.py      Name and version of CincoAudit.
+│   ├── netconf_client.py NETCONF connection and get-config.
+│   ├── compare.py       Comparison with the YANG baseline.
+│   ├── webex.py         Webex alerts and build messages.
+│   ├── report.py        Table output and JSON output.
+│   ├── cli.py           Command-line options and the sequence of the audit.
+│   └── baselines/
+│       └── ios_xe_standard.json  The team standard (8 rules).
 ├── cincoip/             The application package.
 │   ├── __init__.py      Name and version of the application.
 │   ├── api_client.py    HTTP requests and the public address lookup.
@@ -310,6 +326,7 @@ devasc-cincoip/
 │   ├── bulk.py          Address list from a file.
 │   └── cli.py           Command-line options and the sequence of the program.
 ├── tests/               One test file for each module.
+│   └── fixtures/        Saved running configurations for the CincoAudit tests.
 └── docs/
     └── BACKLOG.md       Enhancements for a future revision.
 ```
@@ -380,7 +397,7 @@ Run all the tests from the top folder of the project:
 python -m unittest -v
 ```
 
-The tests use `unittest.mock` to replace the API replies, the DNS replies, and the sockets. Thus the tests operate without an internet connection, and they do not use the API quota. Each module has one test file with the same name (`cincoip/geo.py` and `tests/test_geo.py`).
+The command runs all 215 tests: 124 tests of CincoIP and 91 tests of CincoAudit. The tests use `unittest.mock` to replace the API replies, the DNS replies, the sockets, the NETCONF sessions, and the Webex requests. Thus the tests operate without an internet connection or a device, and they do not use the API quota. Each module of CincoIP has one test file with the same name (`cincoip/geo.py` and `tests/test_geo.py`).
 
 Run the same checks as the CI/CD pipeline:
 
@@ -393,15 +410,15 @@ python -m coverage report --fail-under=90
 
 ### CI/CD pipeline
 
-GitHub Actions runs the workflow `.github/workflows/ci.yml` on each push to each branch, on each pull request to `main`, and on each version tag.
+GitHub Actions runs the workflow `.github/workflows/ci.yml` on each push to each branch, on each pull request to `main`, and on each version tag. You can also start it manually from the Actions tab.
 
 | Job | What it does | When it runs |
 |---|---|---|
-| Lint (flake8) | Examines the code for errors and style. | Each run |
-| Test | Runs the 124 unit tests with coverage on Ubuntu (Python 3.10, 3.12, 3.13) and Windows (Python 3.13). The coverage must be 90% or more. | Each run |
+| Lint (flake8) | Fails if a tracked file is outside the permitted folders and root files. Then examines the code for errors and style. | Each run |
+| Test | Runs the 215 unit tests of CincoIP and CincoAudit with coverage on Ubuntu (Python 3.10, 3.12, 3.13) and Windows (Python 3.13). The coverage must be 90% or more. | Each run |
 | Container build and smoke test | Builds the Docker image and runs it two times. | Each run |
 | CI passed | Fails if one of the jobs before it fails. Branch protection requires this check. | Each run |
-| Deploy image to GHCR | Publishes the image to `ghcr.io`. On a version tag, it also makes a GitHub release. | Only after a push to `main` or a `v*` tag, and only if "CI passed" passes |
+| Deploy image to GHCR | Publishes the image to `ghcr.io`. On a version tag, it publishes only if the tag matches the CincoIP version, and it also makes a GitHub release. | Only after a push to `main` or a `v*` tag, and only if "CI passed" passes |
 
 Branch protection on `main` requires a pull request, one approval, and the "CI passed" check. Thus a change that breaks a test cannot go into `main`.
 
@@ -432,7 +449,7 @@ For each change, add a test to the applicable file in `tests/`.
 4. Push the branch and open a pull request on GitHub.
 5. GitHub Actions runs the CI/CD pipeline automatically. Wait for the "CI passed" check.
 6. A different team member reviews the pull request.
-7. If a check fails, open the failed job in the Actions tab, find the failed test, fix the code, and push again to the same branch.
+7. If a check fails, open the failed job in the Actions tab and find the failed test. Fix the code, and push again to the same branch.
 8. After the "CI passed" check and the approval, merge the pull request and delete the branch.
 9. To release a version, push a tag (for example `git tag v1.1.0` and `git push origin v1.1.0`). The pipeline then publishes the image and makes the release.
 
